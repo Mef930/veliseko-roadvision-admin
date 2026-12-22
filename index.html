@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#082f2b">
+  <title>VeliSeko RoadVision | Administrator</title>
+  <style>
+    :root{--green:#082f2b;--green2:#0d5148;--gold:#d8ad55;--bg:#f3f6f5;--ink:#172522;--muted:#71807c;--line:#e1e8e5;--white:#fff;--red:#b83b3b}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Arial,Helvetica,sans-serif}
+    button,input,select,textarea{font:inherit}button{cursor:pointer}
+    .top{background:var(--green);color:white;padding:17px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{font-weight:800;letter-spacing:.5px}.brand span{color:var(--gold)}.sub{font-size:12px;color:#c9d8d4;margin-top:3px}
+    .wrap{max-width:1180px;margin:26px auto;padding:0 18px}.login{max-width:440px;margin:9vh auto;background:white;border-radius:16px;padding:30px;box-shadow:0 10px 35px #092f2b12}
+    h1{font-size:25px;margin:0 0 8px}h2{font-size:19px;margin:0 0 15px}p{color:var(--muted)}.btn{border:0;border-radius:9px;padding:11px 15px;background:var(--green2);color:white;font-weight:700}.btn.gold{background:var(--gold);color:#18221f}.btn.light{background:#eaf0ee;color:var(--green)}.btn.danger{background:#fff0f0;color:var(--red)}.btn:disabled{opacity:.5;cursor:not-allowed}
+    .hidden{display:none!important}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.user{font-size:12px;color:#d4e0dc}
+    .nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}.nav button{border:1px solid var(--line);background:white;color:var(--green);padding:9px 13px;border-radius:9px}.nav button.active{background:var(--green);color:white;border-color:var(--green)}
+    .cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0}.card,.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:17px}.metric{font-size:28px;font-weight:800;color:var(--green);margin-top:7px}.label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+    .panel{margin-top:15px}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin-bottom:13px}.toolbar input{flex:1;min-width:180px}
+    input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dfdb;border-radius:8px;background:white;color:var(--ink)}textarea{min-height:75px;resize:vertical}
+    .formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.formgrid .full{grid-column:1/-1}
+    table{width:100%;border-collapse:collapse;min-width:600px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);font-size:13px;vertical-align:top}th{color:var(--muted);font-weight:700;background:#f8faf9}
+    .tablewrap{overflow:auto}.pill{display:inline-block;border-radius:30px;padding:4px 8px;background:#e9f3ef;color:#17634f;font-size:11px;font-weight:700}.muted{color:var(--muted)}.empty{padding:24px;text-align:center;color:var(--muted)}
+    .notice{background:#fff8e8;border:1px solid #f0dfb5;padding:12px;border-radius:9px;color:#654d1d;font-size:13px;margin:14px 0}
+    .error{color:var(--red);font-size:13px;margin-top:10px}.small{font-size:12px}.sectionhead{margin-bottom:8px}
+    @media(max-width:760px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.top{padding:14px}.formgrid{grid-template-columns:1fr}.wrap{margin:17px auto}.metric{font-size:24px}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div><div class="brand">VELISEKO <span>ROADVISION</span></div><div class="sub">Administrator control centre</div></div>
+    <div id="topUser" class="user"></div>
+  </header>
+
+  <main class="wrap">
+    <section id="loginView" class="login">
+      <h1>Administrator sign in</h1>
+      <p>Sign in with the Google account authorised to administer VeliSeko RoadVision.</p>
+      <button class="btn" id="loginBtn">Continue with Google</button>
+      <div id="loginError" class="error"></div>
+      <div class="notice">Access is restricted by your Firestore security rules. Only the administrator email configured in those rules should be able to read or change RoadVision records.</div>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div class="row">
+        <div><h1>Dashboard</h1><p class="sectionhead">Manage RoadVision records from one place.</p></div>
+        <button class="btn light" id="logoutBtn">Sign out</button>
+      </div>
+      <div class="nav" id="nav">
+        <button class="active" data-page="overview">Overview</button>
+        <button data-page="trucks">Trucks</button>
+        <button data-page="drivers">Drivers</button>
+        <button data-page="reports">Hazard reports</button>
+        <button data-page="subscriptions">Subscriptions</button>
+      </div>
+      <div id="pageContent"></div>
+      <div id="appError" class="error"></div>
+      <p class="small muted">VeliSeko RoadVision administrator • Early-stage management portal</p>
+    </section>
+  </main>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+  import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, updateDoc, serverTimestamp, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+  // STEP 1: Replace these placeholder values with the Config object from Firebase Console.
+  const firebaseConfig = {
+    apiKey: "PASTE_API_KEY_HERE",
+    authDomain: "PASTE_AUTH_DOMAIN_HERE",
+    projectId: "PASTE_PROJECT_ID_HERE",
+    storageBucket: "PASTE_STORAGE_BUCKET_HERE",
+    messagingSenderId: "PASTE_MESSAGING_SENDER_ID_HERE",
+    appId: "PASTE_APP_ID_HERE"
+  };
+
+  const missingConfig = Object.values(firebaseConfig).some(v => String(v).startsWith("PASTE_"));
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const provider = new GoogleAuthProvider();
+
+  const $ = id => document.getElementById(id);
+  let currentPage = "overview";
+  let cached = {trucks:[],drivers:[],reports:[],subscriptions:[]};
+
+  $("loginBtn").addEventListener("click", async () => {
+    $("loginError").textContent = "";
+    if (missingConfig) { $("loginError").textContent = "First paste your Firebase web configuration into index.html."; return; }
+    try { await signInWithPopup(auth, provider); }
+    catch(e) { $("loginError").textContent = e.message; }
+  });
+  $("logoutBtn").addEventListener("click", () => signOut(auth));
+  $("nav").addEventListener("click", e => {
+    const b=e.target.closest("button[data-page]"); if(!b)return;
+    currentPage=b.dataset.page;
+    [...$("nav").querySelectorAll("button")].forEach(x=>x.classList.toggle("active",x===b));
+    render();
+  });
+
+  onAuthStateChanged(auth, async user => {
+    $("loginView").classList.toggle("hidden",!!user);
+    $("appView").classList.toggle("hidden",!user);
+    $("topUser").textContent=user ? user.email : "";
+    if(user) { await loadAll(); render(); }
+  });
+
+  async function loadAll(){
+    $("appError").textContent="";
+    try {
+      for (const name of Object.keys(cached)) {
+        const snap=await getDocs(collection(db,name));
+        cached[name]=snap.docs.map(d=>({id:d.id,...d.data()}));
+      }
+    } catch(e) { $("appError").textContent="Could not load records: "+e.message+" Check that Cloud Firestore is created and your security rules contain your administrator email."; }
+  }
+
+  const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const count = n => cached[n].length;
+  function render(){
+    $("appError").textContent="";
+    if(currentPage==="overview"){
+      $("pageContent").innerHTML=`
+        <div class="cards">
+          ${metric("Registered trucks",count("trucks"))}
+          ${metric("Drivers",count("drivers"))}
+          ${metric("Hazard reports",count("reports"))}
+          ${metric("Subscriptions",count("subscriptions"))}
+        </div>
+        <div class="panel"><h2>Welcome to RoadVision</h2><p>Use the tabs above to register trucks and drivers, review reported road hazards, and track customer subscriptions.</p><div class="notice">This is the first working admin version. It stores operational records in your Firebase Firestore database. Live GPS tracking, navigation, driver mobile-app integration and payment processing are separate development stages.</div></div>`;
+    } else {
+      const config={
+        trucks:{title:"Truck register",desc:"Add and manage vehicles using RoadVision.",fields:[["registration","Registration number"],["owner","Owner / company"],["make","Make / model"],["contact","Owner contact"]]},
+        drivers:{title:"Driver register",desc:"Keep a record of drivers using the platform.",fields:[["name","Driver name"],["phone","Phone number"],["email","Email address"],["truck","Assigned truck registration"]]},
+        reports:{title:"Road hazard reports",desc:"Record and review potholes and other road hazards.",fields:[["type","Hazard type"],["road","Road / route"],["location","Location description or GPS coordinates"],["severity","Severity (Low, Medium, High)"],["notes","Notes"]]},
+        subscriptions:{title:"Customer subscriptions",desc:"Track customer plans and payment status manually.",fields:[["customer","Customer / company"],["plan","Plan"],["amount","Monthly amount (R)"],["status","Status (Active, Pending, Paused)"],["nextDue","Next payment date"]]}
+      }[currentPage];
+      $("pageContent").innerHTML=`
+        <div class="panel">
+          <h2>${config.title}</h2><p>${config.desc}</p>
+          <form id="addForm" class="formgrid">
+            ${config.fields.map(([k,label])=>`<div class="${k==="notes"?"full":""}"><label class="small muted">${label}</label>${k==="notes"?`<textarea name="${k}" placeholder="${label}"></textarea>`:`<input name="${k}" ${k==="amount"?"type=number min=0 step=0.01":""} placeholder="${label}" ${["registration","name","type","customer"].includes(k)?"required":""}>`}</div>`).join("")}
+            <div class="full"><button class="btn" type="submit">Add record</button></div>
+          </form>
+        </div>
+        <div class="panel"><div class="row"><h2>Saved records</h2><button class="btn light" id="refreshBtn">Refresh</button></div><div class="tablewrap" id="records"></div></div>`;
+      $("addForm").addEventListener("submit",addRecord);
+      $("refreshBtn").addEventListener("click",async()=>{await loadAll();render();});
+      renderTable(currentPage);
+    }
+  }
+  function metric(label,value){return `<div class="card"><div class="label">${label}</div><div class="metric">${value}</div></div>`}
+  async function addRecord(e){
+    e.preventDefault(); const form=new FormData(e.target); const data=Object.fromEntries(form.entries());
+    data.createdAt=serverTimestamp();
+    try { await addDoc(collection(db,currentPage),data); e.target.reset(); await loadAll(); render(); }
+    catch(err){$("appError").textContent="Could not save: "+err.message;}
+  }
+  function renderTable(name){
+    const rows=cached[name];
+    if(!rows.length){$("records").innerHTML='<div class="empty">No records yet. Use the form above to add the first record.</div>';return;}
+    const keys=Object.keys(rows[0]).filter(k=>!["id","createdAt"].includes(k));
+    $("records").innerHTML=`<table><thead><tr>${keys.map(k=>`<th>${esc(k)}</th>`).join("")}<th>Action</th></tr></thead><tbody>${rows.map(r=>`<tr>${keys.map(k=>`<td>${esc(r[k])}</td>`).join("")}<td><button class="btn danger" data-delete="${esc(r.id)}">Delete</button></td></tr>`).join("")}</tbody></table>`;
+    $("records").querySelectorAll("[data-delete]").forEach(b=>b.addEventListener("click",async()=>{
+      if(!confirm("Delete this record? This cannot be undone."))return;
+      try{await deleteDoc(doc(db,name,b.dataset.delete));await loadAll();render();}
+      catch(err){$("appError").textContent="Could not delete: "+err.message;}
+    }));
+  }
+</script>
+</body>
+</html>
