@@ -35,9 +35,23 @@
   <main class="wrap">
     <section id="loginView" class="login">
       <h1>Administrator sign in</h1>
-      <p>Sign in with the Google account authorised to administer VeliSeko RoadVision.</p>
-      <button class="btn" id="loginBtn">Continue with Google</button>
-      <div id="loginError" class="error"></div>
+      <p>Sign in using your administrator email and password.</p>
+
+<div class="formgrid">
+  <div class="full">
+    <label>Administrator email</label>
+    <input id="adminEmail" type="email" placeholder="Your email">
+  </div>
+  <div class="full">
+    <label>Password</label>
+    <input id="adminPassword" type="password" placeholder="Your password">
+  </div>
+  <div class="full">
+    <button class="btn" id="loginBtn" type="button">Sign in</button>
+  </div>
+</div>
+
+<div id="loginError" class="error"></div>
       <div class="notice">Access is restricted by your Firestore security rules. Only the administrator email configured in those rules should be able to read or change RoadVision records.</div>
     </section>
 
@@ -61,7 +75,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-  import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+  import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
   import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, updateDoc, serverTimestamp, query, orderBy } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
   // STEP 1: Replace these placeholder values with the Config object from Firebase Console.
@@ -78,18 +92,23 @@
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
   const db = getFirestore(app);
-  const provider = new GoogleAuthProvider();
+  
 
   const $ = id => document.getElementById(id);
   let currentPage = "overview";
   let cached = {trucks:[],drivers:[],reports:[],subscriptions:[]};
 
   $("loginBtn").addEventListener("click", async () => {
-    $("loginError").textContent = "";
-    if (missingConfig) { $("loginError").textContent = "First paste your Firebase web configuration into index.html."; return; }
-    try { await signInWithPopup(auth, provider); }
-    catch(e) { $("loginError").textContent = e.message; }
-  });
+  $("loginError").textContent = "";
+  const email = $("adminEmail").value.trim();
+  const password = $("adminPassword").value;
+
+  try {
+    await signInWithEmailAndPassword(auth, email, password);
+  } catch (e) {
+    $("loginError").textContent = e.message;
+  }
+});
   $("logoutBtn").addEventListener("click", () => signOut(auth));
   $("nav").addEventListener("click", e => {
     const b=e.target.closest("button[data-page]"); if(!b)return;
