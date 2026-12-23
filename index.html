@@ -152,7 +152,13 @@
           ${metric("Hazard reports",count("reports"))}
           ${metric("Subscriptions",count("subscriptions"))}
         </div>
-        <div class="panel"><h2>Welcome to RoadVision</h2><p>Use the tabs above to register trucks and drivers, review reported road hazards, and track customer subscriptions.</p><div class="notice">This is the first working admin version. It stores operational records in your Firebase Firestore database. Live GPS tracking, navigation, driver mobile-app integration and payment processing are separate development stages.</div></div>`;
+        <div class="panel">
+  <h2>Welcome to RoadVision</h2>
+  <p>Use the tabs above to register trucks and drivers, review reported road hazards, and track customer subscriptions.</p>
+  <div class="notice">This is the first working admin version. It stores operational records in your Firebase Firestore database. Live GPS tracking, navigation, driver mobile-app integration and payment processing are separate development stages.</div>
+  <div id="roadVisionMap"></div>
+</div>`;
+
     } else {
       const config={
         trucks:{title:"Truck register",desc:"Add and manage vehicles using RoadVision.",fields:[["registration","Registration number"],["owner","Owner / company"],["make","Make / model"],["contact","Owner contact"]]},
