@@ -98,6 +98,39 @@
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
   const db = getFirestore(app);
+  const GOOGLE_MAPS_API_KEY = "AIzaSyAHZ0xOqNti8toBJqQtctlS8PKzTE5-iSY";
+
+let roadVisionMap;
+
+function showRoadVisionMap() {
+  const mapElement = $("roadVisionMap");
+  if (!mapElement || !window.google?.maps) return;
+
+  roadVisionMap = new google.maps.Map(mapElement, {
+    center: { lat: -25.7479, lng: 28.2293 },
+    zoom: 10
+  });
+}
+
+window.initRoadVisionMap = showRoadVisionMap;
+
+function loadGoogleMaps() {
+  if (window.google?.maps) {
+    showRoadVisionMap();
+    return;
+  }
+
+  if (document.getElementById("googleMapsScript")) return;
+
+  const script = document.createElement("script");
+  script.id = "googleMapsScript";
+  script.src = "https://maps.googleapis.com/maps/api/js?key=" +
+    GOOGLE_MAPS_API_KEY + "&callback=initRoadVisionMap";
+  script.async = true;
+  script.defer = true;
+  document.head.appendChild(script);
+}
+
   
 
   const $ = id => document.getElementById(id);
@@ -158,7 +191,7 @@
   <div class="notice">This is the first working admin version. It stores operational records in your Firebase Firestore database. Live GPS tracking, navigation, driver mobile-app integration and payment processing are separate development stages.</div>
   <div id="roadVisionMap"></div>
 </div>`;
-
+loadGoogleMaps();
     } else {
       const config={
         trucks:{title:"Truck register",desc:"Add and manage vehicles using RoadVision.",fields:[["registration","Registration number"],["owner","Owner / company"],["make","Make / model"],["contact","Owner contact"]]},
