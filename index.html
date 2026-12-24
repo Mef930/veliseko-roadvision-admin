@@ -233,7 +233,7 @@
     const count = n => cached[n].length;
 
     function render() {
-      $("appError").textContent = "";
+      // Do not clear appError here: loadAll() may have just reported a Firestore read error.
       if (currentPage === "overview") {
         $("pageContent").innerHTML = `
           <div class="cards">
