@@ -64,6 +64,7 @@
         <button class="active" data-page="overview">Overview</button>
         <button data-page="trucks">Trucks</button>
         <button data-page="drivers">Drivers</button>
+        <button data-page="customers">Customers</button>
         <button data-page="reports">Hazard reports</button>
         <button data-page="subscriptions">Subscriptions</button>
       </div>
@@ -75,7 +76,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const firebaseConfig = {
@@ -89,13 +90,18 @@
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
+    // A separate Firebase Auth instance creates customer accounts without signing out the administrator.
+    const customerAuthApp = initializeApp(firebaseConfig, "roadvision-customer-account-creator");
+    const customerAuth = getAuth(customerAuthApp);
     const db = getFirestore(app);
     const GOOGLE_MAPS_API_KEY = "AIzaSyAHZ0xOqNti8toBJqQtctlS8PKzTE5-iSY";
 
     const $ = id => document.getElementById(id);
     let roadVisionMap;
+    let roadVisionMarkers = [];
+    let roadVisionInfoWindow;
     let currentPage = "overview";
-    let cached = {trucks:[],drivers:[],reports:[],subscriptions:[]};
+    let cached = {trucks:[],drivers:[],customers:[],reports:[],subscriptions:[]};
 
     function showRoadVisionMap() {
       const mapElement = $("roadVisionMap");
@@ -104,6 +110,65 @@
         center: { lat: -25.7479, lng: 28.2293 },
         zoom: 10
       });
+      roadVisionInfoWindow = new google.maps.InfoWindow();
+      displayHazardMarkers();
+    }
+
+    function displayHazardMarkers() {
+      if (!roadVisionMap || !window.google?.maps) return;
+
+      // Remove old pins first so refreshing the map does not create duplicates.
+      roadVisionMarkers.forEach(marker => marker.setMap(null));
+      roadVisionMarkers = [];
+
+      const locatedReports = cached.reports.filter(report => {
+        const lat = Number(report.latitude);
+        const lng = Number(report.longitude);
+        return report.latitude !== undefined && report.latitude !== "" &&
+          report.longitude !== undefined && report.longitude !== "" &&
+          Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+          Number.isFinite(lng) && lng >= -180 && lng <= 180;
+      });
+
+      if (!locatedReports.length) return;
+
+      const bounds = new google.maps.LatLngBounds();
+
+      locatedReports.forEach(report => {
+        const position = {
+          lat: Number(report.latitude),
+          lng: Number(report.longitude)
+        };
+        const marker = new google.maps.Marker({
+          position,
+          map: roadVisionMap,
+          title: `${report.type || "Road hazard"}${report.road ? " - " + report.road : ""}`,
+          icon: "https://maps.google.com/mapfiles/ms/icons/red-dot.png"
+        });
+
+        marker.addListener("click", () => {
+          const details = `
+            <div style="min-width:190px;max-width:260px">
+              <strong>${esc(report.type || "Road hazard")}</strong><br>
+              <b>Road:</b> ${esc(report.road || "Not specified")}<br>
+              <b>Location:</b> ${esc(report.location || "Not specified")}<br>
+              <b>Severity:</b> ${esc(report.severity || "Not specified")}<br>
+              <b>Notes:</b> ${esc(report.notes || "None")}
+            </div>`;
+          roadVisionInfoWindow.setContent(details);
+          roadVisionInfoWindow.open({ map: roadVisionMap, anchor: marker });
+        });
+
+        roadVisionMarkers.push(marker);
+        bounds.extend(position);
+      });
+
+      roadVisionMap.fitBounds(bounds);
+      if (locatedReports.length === 1) {
+        google.maps.event.addListenerOnce(roadVisionMap, "bounds_changed", () => {
+          if (roadVisionMap.getZoom() > 15) roadVisionMap.setZoom(15);
+        });
+      }
     }
     window.initRoadVisionMap = showRoadVisionMap;
 
@@ -184,6 +249,8 @@
             <div id="roadVisionMap"></div>
           </div>`;
         loadGoogleMaps();
+      } else if (currentPage === "customers") {
+        renderCustomers();
       } else {
         const config = {
           trucks:{title:"Truck register",desc:"Add and manage vehicles using RoadVision.",fields:[["registration","Registration number"],["owner","Owner / company"],["make","Make / model"],["contact","Owner contact"]]},
@@ -211,7 +278,13 @@
               <div class="full"><button class="btn" type="submit">Add record</button></div>
             </form>
           </div>
-          <div class="panel"><div class="row"><h2>Saved records</h2><button class="btn light" id="refreshBtn">Refresh</button></div><div class="tablewrap" id="records"></div></div>`;
+          <div class="panel"><div class="row"><h2>Saved records</h2><button class="btn light" id="refreshBtn">Refresh</button></div><div class="tablewrap" id="records"></div></div>
+          ${currentPage === "reports" ? `
+            <div class="panel">
+              <h2>Reported hazards on Google Maps</h2>
+              <p>Red pins show saved hazard reports that include valid GPS coordinates. Select a pin to view its details.</p>
+              <div id="roadVisionMap"></div>
+            </div>` : ""}`;
 
         $("addForm").addEventListener("submit", addRecord);
         $("refreshBtn").addEventListener("click", async () => { await loadAll(); render(); });
@@ -219,7 +292,109 @@
           $("getGpsBtn").addEventListener("click", captureGpsLocation);
         }
         renderTable(currentPage);
+        if (currentPage === "reports") loadGoogleMaps();
       }
+    }
+
+    function renderCustomers() {
+      const truckOptions = cached.trucks.map(t =>
+        `<option value="${esc(t.id)}">${esc(t.registration || "Unregistered truck")}${t.owner ? " — " + esc(t.owner) : ""}</option>`
+      ).join("");
+
+      $("pageContent").innerHTML = `
+        <div class="panel">
+          <h2>Customer accounts</h2>
+          <p>Create customer login accounts and assign each customer a registered truck.</p>
+          <div class="notice">Only create accounts for customers you have approved. Give each customer their email and temporary password privately. Do not reuse your administrator password.</div>
+          <form id="customerForm" class="formgrid">
+            <div><label class="small muted">Customer full name</label><input name="name" required placeholder="Full name"></div>
+            <div><label class="small muted">Customer email address</label><input name="email" type="email" required placeholder="name@example.com"></div>
+            <div><label class="small muted">Contact number</label><input name="phone" type="tel" placeholder="Phone number"></div>
+            <div><label class="small muted">Temporary password</label><input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="At least 6 characters"></div>
+            <div class="full"><label class="small muted">Assign registered truck</label>
+              <select name="truckId" required ${cached.trucks.length ? "" : "disabled"}>
+                <option value="">${cached.trucks.length ? "Choose a truck" : "Register a truck first"}</option>
+                ${truckOptions}
+              </select>
+            </div>
+            <div class="full"><button class="btn" type="submit" ${cached.trucks.length ? "" : "disabled"}>Create customer account</button></div>
+          </form>
+          <div class="small muted" style="margin-top:10px">The password is used only to create the Firebase login. It is never saved in the customer record.</div>
+        </div>
+        <div class="panel">
+          <div class="row"><h2>Registered customers</h2><button class="btn light" id="refreshCustomersBtn">Refresh</button></div>
+          <div class="tablewrap" id="customerRecords"></div>
+        </div>`;
+
+      $("customerForm").addEventListener("submit", createCustomerAccount);
+      $("refreshCustomersBtn").addEventListener("click", async () => { await loadAll(); render(); });
+      renderCustomerTable();
+    }
+
+    async function createCustomerAccount(e) {
+      e.preventDefault();
+      $("appError").textContent = "";
+      const form = new FormData(e.target);
+      const name = String(form.get("name") || "").trim();
+      const email = String(form.get("email") || "").trim().toLowerCase();
+      const phone = String(form.get("phone") || "").trim();
+      const password = String(form.get("password") || "");
+      const truckId = String(form.get("truckId") || "").trim();
+      const truck = cached.trucks.find(t => t.id === truckId);
+
+      if (!truck) {
+        $("appError").textContent = "Please register a truck and select it before creating this customer.";
+        return;
+      }
+      if (password.length < 6) {
+        $("appError").textContent = "The temporary password must be at least 6 characters.";
+        return;
+      }
+
+      const submitButton = e.target.querySelector('button[type="submit"]');
+      submitButton.disabled = true;
+      submitButton.textContent = "Creating account...";
+      try {
+        // This secondary Auth instance keeps the administrator signed in.
+        const credential = await createUserWithEmailAndPassword(customerAuth, email, password);
+        const customerUid = credential.user.uid;
+        await addDoc(collection(db, "customers"), {
+          uid: customerUid,
+          name,
+          email,
+          phone,
+          truckId: truck.id,
+          truckRegistration: truck.registration || "",
+          status: "active",
+          createdAt: serverTimestamp()
+        });
+        await signOut(customerAuth);
+        e.target.reset();
+        await loadAll();
+        render();
+        $("appError").style.color = "var(--green2)";
+        $("appError").textContent = `Customer account created for ${email}. Give the customer their login details privately.`;
+      } catch (err) {
+        try { if (customerAuth.currentUser) await signOut(customerAuth); } catch (_) {}
+        $("appError").style.color = "var(--red)";
+        $("appError").textContent = "Could not create customer account: " + err.message +
+          ". If the login was created but saving the customer record failed, check your Firestore rules before trying again.";
+        submitButton.disabled = false;
+        submitButton.textContent = "Create customer account";
+      }
+    }
+
+    function renderCustomerTable() {
+      const target = $("customerRecords");
+      if (!target) return;
+      const rows = cached.customers;
+      if (!rows.length) {
+        target.innerHTML = '<div class="empty">No customer accounts have been added yet.</div>';
+        return;
+      }
+      target.innerHTML = `<table><thead><tr><th>Customer</th><th>Email</th><th>Contact</th><th>Assigned truck</th><th>Status</th></tr></thead><tbody>
+        ${rows.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.email)}</td><td>${esc(c.phone || "—")}</td><td>${esc(c.truckRegistration || "—")}</td><td><span class="pill">${esc(c.status || "active")}</span></td></tr>`).join("")}
+      </tbody></table>`;
     }
 
     function captureGpsLocation() {
